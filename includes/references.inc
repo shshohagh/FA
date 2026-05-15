@@ -28,8 +28,8 @@ $refline_options = array(
 	ST_JOURNAL => array('date', 'user'),
 	ST_COSTUPDATE => array('date', 'user'),
 
-	ST_BANKPAYMENT => array('date', 'user'),
-	ST_BANKDEPOSIT => array('date', 'user'),
+	ST_BANKPAYMENT => array('date', 'user', 'currency'),
+	ST_BANKDEPOSIT => array('date', 'user', 'currency'),
 	ST_BANKTRANSFER => array('date', 'user'),
 	ST_SUPPAYMENT => array('date', 'user'),
 	ST_CUSTPAYMENT => array('date', 'user'),
@@ -61,6 +61,7 @@ $refline_placeholders = array(
 	'FF' => 'date', // fiscal year
 	'FFFF' => 'date',
 	'UU' => 'user',
+	'CUR' => 'currency',
  	'P' => 'pos',
 //	 FIXME:  for placeholders below all the code should work, but as the ref length is variable,
 //	   length specification in placeholder format should be implemented.
@@ -84,6 +85,26 @@ class references
 		return strpbrk($refline['pattern'], '{}') == false;
 	}
 
+	function _resolve_bank_currency($type, $context)
+	{
+		global $path_to_root;
+		if (!in_array($type, array(ST_BANKPAYMENT, ST_BANKDEPOSIT)))
+			return null;
+		if (is_array($context) && isset($context['currency']) && $context['currency'] !== '')
+			return strtoupper($context['currency']);
+		$bank_id = null;
+		if (is_array($context) && isset($context['bank_account']) && $context['bank_account'] !== '')
+			$bank_id = $context['bank_account'];
+		elseif (isset($_POST['bank_account']) && $_POST['bank_account'] !== '')
+			$bank_id = $_POST['bank_account'];
+		if ($bank_id === null || $bank_id === '')
+			return strtoupper(get_company_currency());
+		if (!function_exists('get_bank_account_currency'))
+			include_once($path_to_root . "/includes/banking.inc");
+		$curr = get_bank_account_currency($bank_id);
+		return $curr ? strtoupper($curr) : strtoupper(get_company_currency());
+	}
+
 	function _parse_next($type, $template, $context=null)
 	{
 		global $refline_options, $refline_placeholders;
@@ -97,6 +118,12 @@ class references
 
 		$context['user'] = $_SESSION['wa_current_user']->user;
 		$context['pos'] = $_SESSION['wa_current_user']->pos;
+		if (!isset($context['currency']) || $context['currency'] === '')
+		{
+			$curr = $this->_resolve_bank_currency($type, $context);
+			if ($curr !== null)
+				$context['currency'] = $curr;
+		}
 		$out = '';
 
 		while(($start = strpos($template, '{')) !==false) {
@@ -109,6 +136,8 @@ class references
 				break;
 			}
 			$ph = substr($template, $start+1, $stop-$start-1);
+			if (!is_numeric($ph))
+				$ph = strtoupper($ph);
 			$template = substr($template, $stop+1);
 
 			if (isset($refline_placeholders[$ph])) {
@@ -152,6 +181,9 @@ class references
 
 						case 'UU':
 							$out .= sprintf('%02d', $context['user']);
+						break;
+						case 'CUR':
+							$out .= sprintf('%s', strtoupper($context['currency']));
 						break;
 					}
 				}
@@ -310,6 +342,7 @@ class references
 		$supp = @$context['supplier'] ? $context['supplier'] : '\d+';
 		$branch = @$context['branch'] ? $context['branch'] : '\d+';
 		$location = @$context['location'] ? $context['location'] : '[a-z0-9]+';
+		$currency = @$context['currency'] ? strtoupper($context['currency']) : '[A-Z]{3,}';
  		$pos = @$context['pos'] ? $context['pos'] : '\d+';
 		$user = sprintf("%02d", $_SESSION['wa_current_user']->user);
 
@@ -327,6 +360,7 @@ class references
 				'/\{S\}/',
 				'/\{L\}/',
 				'/\{UU\}/',
+				'/\{CUR\}/',
  				'/\{P\}/',
 				'/\{\d+}/',
 			),
@@ -343,6 +377,7 @@ class references
 				$supp,
 				$location,
 				$user,
+				$currency,
  				$pos,
 				'\d+',
 			), $regex);

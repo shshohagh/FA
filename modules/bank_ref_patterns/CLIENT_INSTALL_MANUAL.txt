@@ -1,0 +1,127 @@
+Bank Reference Patterns - Client Installation Manual (Auto-Visible in FA)
+==========================================================================
+
+Audience
+--------
+This guide is for client administrators who want the extension to appear
+automatically in FrontAccounting's:
+
+  Setup -> Install/Activate extensions
+
+Important:
+- Client users do not run any build or packaging script.
+- Your vendor/dev team prepares the package before delivery.
+
+Concept
+-------
+FrontAccounting auto-discovers local extensions from:
+
+  frontaccounting/modules/
+
+If the extension is placed only in:
+
+  frontaccounting/extensions/
+
+it may not appear automatically in the Install/Activate list.
+
+
+1) Required folder location
+---------------------------
+Place the extension folder here (exact name):
+
+  frontaccounting/modules/bank_ref_patterns/
+
+After copy, this file should exist:
+
+  frontaccounting/modules/bank_ref_patterns/hooks.php
+
+
+2) Install and activate in FrontAccounting
+------------------------------------------
+1. Log in as admin.
+2. Open:
+     Setup -> Install/Activate extensions
+3. In the extensions list, find:
+     bank_ref_patterns
+4. Click Install (or Update, if already listed from repository metadata).
+5. Confirm the extension becomes Active for your company.
+
+Note:
+- If it is already installed but inactive, just activate it.
+- If not shown immediately, click Update/Refresh on the same page.
+
+
+3) What happens after install/activation
+----------------------------------------
+When installation/activation completes, the extension runs its hook logic and:
+
+- Creates/updates required database objects for bank reference patterns.
+- Applies required core patches used by this extension.
+- Clears extension config cache.
+- Applies enabled state for the current company.
+
+This is automatic. No manual patching is required by client users.
+
+
+4) Verify it is working
+-----------------------
+1. Open:
+     Banking and General Ledger -> Maintenance -> Transaction reference patterns
+2. Enable:
+     Use custom references = Yes
+3. Set pattern (example):
+     {YYYY}{MM}{003}{CUR}
+4. Save.
+5. Create a bank payment/deposit and confirm Reference follows your pattern.
+
+
+5) Common issues
+----------------
+Issue: Extension not visible in Install/Activate list.
+Check:
+- Folder is under modules, not only under extensions.
+- Folder name is exactly bank_ref_patterns.
+- hooks.php exists in that folder.
+- Use Refresh/Update on Install/Activate page.
+
+Issue: Setup menu not visible.
+Check:
+- Extension is Active for the company.
+- User role has Bank accounts permission (SA_BANKACCOUNT).
+
+Issue: References do not follow pattern.
+Check:
+- Use custom references is Yes.
+- Pattern includes one numeric block, e.g. {003}.
+- Bank account currency is set correctly if using {CUR}.
+
+
+6) Recommended client deployment rule
+-------------------------------------
+For automatic visibility in FrontAccounting, deploy this extension in:
+
+  modules/bank_ref_patterns
+
+If you keep another copy in extensions/ for packaging reasons, ensure the
+active runtime copy for client discovery and activation is the modules path.
+
+7) Client pre-install check (recommended)
+--------------------------------------------
+Before clicking Install/Activate in FrontAccounting, run the read-only
+pre-install readiness check:
+
+  http://localhost/fa19.3/frontaccounting/modules/bank_ref_patterns/PREINSTALL_CHECK.php
+
+If the check reports any `[FAIL]` items, do not install yet. Fix the reported
+issues (usually wrong location or an invalid `_init/config` format) and rerun
+the check until `Errors : 0`.
+
+Only after `Errors : 0` proceed to:
+Setup -> Install/Activate extensions -> Install -> Activate.
+
+
+Related files
+-------------
+- USER_MANUAL.txt (end-user behavior)
+- INSTALL.txt (technical installation details)
+

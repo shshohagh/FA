@@ -1,0 +1,280 @@
+Bank reference patterns — user manual
+=====================================
+
+Document version: 1.0.2 (matches extension 1.0.0)
+
+This manual is for accountants and system users who enter bank payments and deposits
+and for administrators who configure numbering. Installation and server setup are
+described in INSTALL.txt, not here.
+
+
+Looking for a “transaction reference” role?
+-------------------------------------------
+There **is no** separate security area with that name. This extension was changed so you do
+**not** assign a custom extension permission.
+
+  • **Configuration (this setup page):** enable **Bank accounts** for the role (Access setup
+    → Role → **Banking & GL configuration** section → checkbox **Bank accounts** — same
+    as for **GL → Maintenance → Bank accounts**).
+  • **Entering payments/deposits:** users only need their normal **Bank payment** /
+    **Bank deposit** rights; no extra extension role.
+
+
+IMPORTANT — Avoid the standard “Reference lines” screen for {CUR}
+-------------------------------------------------------------------
+FrontAccounting’s **built-in** reference pattern editor (the one that lists allowed
+placeholders such as MM, YY, YYYY, FF, FFFF, UU) does **not** support `{CUR}` or any
+currency token. If you type `{YYYY}{MM}{003}{CUR}` there, you will get an error like:
+“Invalid placeholder 'CUR'…”
+
+That screen is **not** where this extension is configured.
+
+**Use only this add-on’s setup page:**
+
+  Banking and General Ledger → Maintenance → **Transaction reference patterns**
+
+There you can use `{CUR}` together with `{YYYY}`, `{MM}`, numeric blocks like `{003}`, etc.
+The extension stores these patterns in its own settings and generates the reference on
+payment/deposit entry. You do not need to replicate `{CUR}` in the core reference-line
+definition; when the extension is active it handles validation together with automatic
+numbering (see INSTALL.txt for technical behaviour).
+
+
+1. What this extension does
+---------------------------
+
+FrontAccounting normally assigns document references using fixed “reference lines”
+(reflines) for each transaction type. This extension adds a separate layer for:
+
+  • Bank account payments   (same transaction type as FA: bank payment)
+  • Bank account deposits   (same transaction type as FA: bank deposit)
+
+When the feature is turned on, the **Reference** field on those screens is filled using
+your **patterns**, the **posting date**, the **bank account’s currency**, and an internal
+**sequence** so you can produce numbers such as:
+
+  202604001USD    or    202604001SGD
+
+depending on settings (see section 4).
+
+The extension does **not** change sales invoices, purchase invoices, journals, or
+other document types unless FrontAccounting itself links them elsewhere.
+
+
+2. Who needs access
+-------------------
+
+**Automatic reference numbering (payment & deposit screens)**  
+  • Uses the same rights FrontAccounting already requires for those transactions
+    (**Bank payments** / **Bank deposits**).  
+  • There is **no separate extension-specific role** for numbering: any user whose role
+    can enter a payment or deposit gets the custom reference behaviour when the extension
+    is on and **Use custom references** is **Yes**.
+
+**Configuration screen — Transaction reference patterns**  
+  • Uses the same security area as **Bank accounts** maintenance (`SA_BANKACCOUNT` — the
+    right to open **Banking and General Ledger → Maintenance → Bank accounts**).  
+  • Anyone who can maintain bank accounts can open **Transaction reference patterns**;
+    no extra “extension only” permission is required.  
+
+  A) IT / super-user  
+     • Installs or activates the extension (see INSTALL.txt).
+
+  B) Finance configuration  
+     • Opens **Banking and General Ledger → Maintenance → Transaction reference patterns**
+       (requires **Bank accounts** access as above).
+
+  C) Everyday users  
+     • Enter **Payments** and **Deposits** as usual.  
+     • No additional setup permission is needed for the reference field to follow your
+       patterns.
+
+
+3. Turning custom references on or off
+--------------------------------------
+
+Open **Transaction reference patterns**.
+
+The first option is equivalent to a master switch:
+
+  “Use custom references for bank payments and deposits” — Yes / No
+
+  • **Yes** — The extension generates references according to your patterns and mode
+    (sections 4–6).
+
+  • **No** — FrontAccounting goes back to its normal reference behaviour for payments
+    and deposits (your existing reflines / templates). No custom sequence from this
+    extension is applied.
+
+Changes apply to **new** data entry as soon as you save settings. Existing posted
+transactions keep their stored reference; they are not rewritten automatically.
+
+
+4. Numbering mode: Option A vs Option B
+---------------------------------------
+
+You choose one mode for the whole company (not per user).
+
+Option A — Separate sequence per currency
+  • For each **calendar month** (year + month from the **transaction date**) and each
+    **bank currency** (USD, SGD, …), the sequence starts at 1 and increments on its own.
+  • Example in April 2026:
+      USD: …001USD, …002USD, …003USD
+      SGD: …001SGD, …002SGD
+    So “001” can exist once per currency in the same month.
+
+Option B — Shared sequence + currency suffix
+  • For each **calendar month**, there is **one** running number for **all** currencies.
+  • The **currency code** at the end still comes from the **bank account** you selected.
+  • Example in April 2026:
+      First payment USD:  …001USD
+      Next deposit SGD:   …002SGD
+      Next payment USD:   …003USD
+    The middle number is global for that month; the three letters identify the currency.
+
+Choose the mode that matches your audit or banking policy; both are valid, they only
+differ in how the numeric part is shared across currencies.
+
+
+5. Pattern strings (payment and deposit)
+-----------------------------------------
+
+You configure two patterns (they can be the same or different):
+
+  • **Bank payment pattern** — used when the transaction type is a payment.  
+  • **Bank deposit pattern** — used when the transaction type is a deposit.
+
+Each pattern is a template built from **tokens** (placeholders) and **one numeric block**
+that defines the sequence width.
+
+5.1 Tokens you can use
+
+  {YYYY}   Four-digit calendar year of the **posting date** (e.g. 2026).  
+  {YY}     Two-digit year (e.g. 26).  
+  {MM}     Two-digit month (01–12).  
+  {UU}     Two-digit internal user code (from FrontAccounting’s current user).  
+  {CUR}    Three letters from the **bank account’s currency** (e.g. USD, SGD).  
+           Non-letters are stripped; if nothing usable remains, the extension may fall
+           back to a placeholder like XXX — avoid by using a proper currency on the bank.
+
+5.2 Sequence token (required)
+
+You must include **exactly one** numeric placeholder, using only digits inside braces,
+to set both **width** and **padding** of the running number:
+
+  {1}    one digit, no zero padding  
+  {001}  three digits, zero-padded (001, 002, …, 999)  
+  {00001} five digits, zero-padded  
+
+Typical choice for monthly volumes: {003} or {004}.
+
+5.3 Order of tokens
+
+Tokens are resolved in a fixed way: date and user and {CUR} are applied first; then the
+sequence number is inserted into the numeric placeholder. Example pattern:
+
+  {YYYY}{MM}{003}{CUR}
+
+With date 15/04/2026, sequence 1, bank currency USD:
+
+  → 202604001USD
+
+
+6. Examples aligned with common requests
+-----------------------------------------
+
+Pattern similar to “year + month + sequence + currency”:
+
+  {YYYY}{MM}{003}{CUR}     →  202604001USD
+
+Shorter year:
+
+  {YY}{MM}{003}{CUR}       →  2604001USD   (example; exact layout depends on your tokens)
+
+If you use Option B, the **same** pattern still appends {CUR}; only the way the numeric
+part increments (shared vs per currency) changes (section 4).
+
+
+7. Day-to-day use: payments and deposits
+----------------------------------------
+
+  1. Go to **Payments** or **Deposits** as usual.  
+  2. Choose **Date**, **Bank account**, counterparty lines, and amounts.  
+  3. The **Reference** field should update when the date and bank account allow a
+     preview (sequence is **committed** when you press **Process payment** /
+     **Process deposit**, not when you only press **Update**).  
+  4. Always pick the correct **bank account** first if you rely on {CUR}; the currency
+     comes from that bank.
+
+If the screen is left open for a long time while others post transactions, the **next**
+number when you finally process may skip ahead — that is normal when multiple users work
+in parallel.
+
+  5. **Manual edits** to the reference field: the extension is designed for automatic
+     numbering. If your workflow allows operators to change the reference, behaviour may
+     depend on FrontAccounting validation rules; for strict automated numbering, restrict
+     edit rights to the reference field via roles if your site supports it.
+
+
+8. Modifying an existing payment or deposit
+-------------------------------------------
+
+When you **edit** an already saved payment or deposit, the extension does **not** force a
+new reference automatically; the existing reference is kept unless your user changes it
+subject to FrontAccounting rules. That protects audit trails after posting.
+
+
+9. Memo field on the setup screen
+---------------------------------
+
+The **Memo** on the Transaction reference patterns page is only a note for
+administrators (e.g. “Use Option A from FY2026”). It is **not** copied onto bank
+transactions; payment/deposit memos are still entered on the payment/deposit screen as
+before.
+
+
+10. What happens behind the scenes (short)
+------------------------------------------
+
+The extension stores sequence counters in its own database tables and may adjust default
+**reference lines** for bank payment and deposit types so that your formatted references
+pass FrontAccounting’s reference checks. Deactivating the extension (administration)
+restores saved standard patterns where applicable — see INSTALL.txt and your IT policy.
+
+You do not need to open the database for normal operation.
+
+
+11. Troubleshooting
+-------------------
+
+Problem: Reference does not show my currency.  
+  • Confirm the **bank account** has the right **currency** in Bank accounts setup.  
+  • Confirm {CUR} appears in the pattern.
+
+Problem: “Invalid reference” or duplicate reference message.  
+  • Another document may already use that reference.  
+  • Rare race: two users process at the same instant — retry with a fresh screen.
+
+Problem: Sequence seems to skip numbers.  
+  • **Voided** or **aborted** attempts, or **validation failures** after a number was
+    reserved, can cause gaps. This is expected in many numbering systems.
+
+Problem: Setup menu missing.  
+  • Your user role needs the same access as **Bank accounts** (maintenance).  
+  • Extension must be **active** for the company.
+
+Problem: Custom references ignored.  
+  • On the setup screen, set **Use custom references** to **Yes** and save.  
+  • Confirm the extension is active in **Install/Activate extensions**.
+
+
+12. Related documents
+---------------------
+
+  INSTALL.txt — Where to copy files, activation, technical notes.
+
+For standard FrontAccounting behaviour (bank transactions, reflines, roles), refer to
+the official FrontAccounting documentation for your version.
+
+
+End of user manual

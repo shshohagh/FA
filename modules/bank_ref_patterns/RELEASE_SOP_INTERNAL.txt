@@ -1,0 +1,113 @@
+Bank Reference Patterns - Internal Release SOP
+==============================================
+
+Purpose
+-------
+This SOP is for the extension vendor/dev team. It defines how to produce a
+client-ready package that installs cleanly in FrontAccounting without manual
+file edits by the client.
+
+Who runs the script
+-------------------
+- Owner: developer or release engineer (our team).
+- Not allowed audience: client accountants/end users.
+- Client receives only the final ready-to-install package.
+
+Release objective
+-----------------
+Ship the extension so clients can:
+1) copy to modules/bank_ref_patterns
+2) install from Setup -> Install/Activate extensions
+3) activate and use immediately
+
+
+1. Prepare release workspace
+----------------------------
+1. Confirm extension source is complete and tested.
+2. Ensure required files exist:
+   - hooks.php
+   - _init/config
+   - sql/bank_ref_patterns.sql
+   - bank_ref_patterns.inc
+   - bank_ref_patterns_setup.php
+   - USER_MANUAL.txt
+   - CLIENT_INSTALL_MANUAL.txt
+3. Confirm target runtime path is:
+   modules/bank_ref_patterns
+
+
+2. Build/package step (script responsibility)
+---------------------------------------------
+The packaging script must produce a client output with this exact layout:
+
+  frontaccounting/modules/bank_ref_patterns/...
+
+The script must ensure _init/config is valid for FrontAccounting control-file
+parsing (colon format, no hash comments).
+
+Required minimal _init/config content:
+
+  Name: Bank reference patterns
+  Version: 2.4.0
+  Type: extension
+  Package: bank_ref_patterns
+  InstallPath: modules/bank_ref_patterns
+
+Do not ship equals-sign format (Name=...) in client package.
+
+
+3. Pre-release validation checklist
+-----------------------------------
+A. Files and metadata
+- _init/config uses "Key: Value" lines.
+- Package key is bank_ref_patterns.
+- InstallPath matches modules/bank_ref_patterns.
+
+B. Fresh FA smoke test (new instance)
+1. Copy packaged folder to frontaccounting/modules/.
+2. Login as admin.
+3. Open Setup -> Install/Activate extensions.
+4. Confirm bank_ref_patterns is listed.
+5. Install and activate.
+
+C. Post-install behavior
+- No parse error on install.
+- No missing file/hook error.
+- Transaction reference patterns menu appears.
+- Saving settings works.
+- One bank payment/deposit generates expected reference pattern.
+
+
+4. Patch behavior verification
+------------------------------
+During install/activation, verify extension hooks execute and:
+- database objects are created/updated
+- core patch routine runs successfully
+- cache/state refresh completes
+
+If any step fails, stop release and fix before distribution.
+
+
+5. Client delivery package
+--------------------------
+Deliverables to client:
+- modules/bank_ref_patterns (full folder)
+- CLIENT_INSTALL_MANUAL.txt
+- USER_MANUAL.txt
+
+Do not send source-only layout requiring client-side path conversion.
+
+
+6. Support handoff note template
+--------------------------------
+Share this short instruction with client admins:
+"Copy bank_ref_patterns into frontaccounting/modules/, then install and
+activate from Setup -> Install/Activate extensions."
+
+
+7. Versioning discipline
+------------------------
+- Keep extension release version and document version in sync where practical.
+- Record release date and FA compatibility in release notes.
+- Re-run smoke test for every release candidate.
+

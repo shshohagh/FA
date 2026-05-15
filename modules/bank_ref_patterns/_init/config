@@ -1,0 +1,5 @@
+Name: Bank reference patterns
+Version: 2.4.0
+Type: extension
+Package: bank_ref_patterns
+InstallPath: modules/bank_ref_patterns

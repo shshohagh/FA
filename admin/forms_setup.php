@@ -16,8 +16,14 @@ include_once($path_to_root . "/includes/session.inc");
 include_once('../includes/ui/class.reflines_crud.inc');
 
 include_once($path_to_root . "/includes/ui.inc");
+if (file_exists($path_to_root . "/modules/bank_ref_patterns/bank_ref_patterns.inc"))
+	include_once($path_to_root . "/modules/bank_ref_patterns/bank_ref_patterns.inc");
+elseif (file_exists($path_to_root . "/extensions/bank_ref_patterns/bank_ref_patterns.inc"))
+	include_once($path_to_root . "/extensions/bank_ref_patterns/bank_ref_patterns.inc");
 
 page(_($help_context = "Transaction References"));
+if (function_exists('bank_ref_patterns_forms_setup_hint'))
+	bank_ref_patterns_forms_setup_hint();
 
 start_form();
 

@@ -1,0 +1,50 @@
+Changed files tracker
+=====================
+
+Purpose
+-------
+Track every file changed during the bank reference patterns implementation and debugging.
+
+Important clarification
+-----------------------
+- `{CUR}` support in standard Transaction References is handled through core libraries:
+  `includes/references.inc` and `gl/includes/ui/gl_bank_ui.inc`.
+- `admin/forms_setup.php` is patched to display an add-on hint in Transaction References.
+
+Core (standard FrontAccounting) files changed
+---------------------------------------------
+1) `includes/references.inc`
+   - Added `{CUR}` placeholder support for Bank Payment/Bank Deposit.
+   - Added bank currency context resolution and validation support.
+
+2) `gl/includes/ui/gl_bank_ui.inc`
+   - Passed `bank_account` context into `ref_row()` so `{CUR}` can resolve from bank master.
+
+3) `admin/forms_setup.php`
+   - Injected add-on include and setup hint for `{CUR}` support visibility.
+
+4) `installed_extensions.php`
+   - Registered extension path as `modules/bank_ref_patterns`.
+   - Version/path compatibility updates.
+
+5) `company/0/installed_extensions.php`
+   - Company-level extension activation/path updates.
+
+Extension files changed / created
+---------------------------------
+1) `modules/bank_ref_patterns/index.php`
+2) `modules/bank_ref_patterns/_init/config`
+3) `modules/bank_ref_patterns/sql/bank_ref_patterns.sql`
+4) `modules/bank_ref_patterns/hooks.php`
+5) `modules/bank_ref_patterns/bank_ref_patterns.inc`
+6) `modules/bank_ref_patterns/bank_ref_patterns_setup.php`
+7) `modules/bank_ref_patterns/INSTALL.txt`
+8) `modules/bank_ref_patterns/USER_MANUAL.txt`
+9) `modules/bank_ref_patterns/CHANGED_FILES_TRACKER.txt` (this file)
+
+Notes
+-----
+- If you need a pristine-core deployment, these core files need review/re-apply:
+  - `includes/references.inc`
+  - `gl/includes/ui/gl_bank_ui.inc`
+  - `admin/forms_setup.php`
