@@ -3,6 +3,78 @@
  * Bank payment/deposit reference patterns — helper functions (extension).
  ***********************************************************************/
 
+/** Normalize path separators for comparisons (Windows/Linux/VPS/cPanel). */
+function bank_ref_patterns_norm_path($path)
+{
+	return str_replace('\\', '/', $path);
+}
+
+/**
+ * FrontAccounting web root (directory containing includes/session.inc).
+ * Uses global $path_to_root when set, otherwise walks up from this file.
+ */
+function bank_ref_patterns_fa_root()
+{
+	static $root;
+
+	if ($root !== null)
+		return $root;
+
+	global $path_to_root;
+	if (!empty($path_to_root)) {
+		$try = bank_ref_patterns_norm_path($path_to_root);
+		if (is_file($try . '/includes/session.inc'))
+			return $root = rtrim($try, '/');
+	}
+
+	$dir = bank_ref_patterns_norm_path(realpath(__DIR__) ?: __DIR__);
+	for ($n = 0; $n < 10; $n++) {
+		if (is_file($dir . '/includes/session.inc'))
+			return $root = $dir;
+		$parent = dirname($dir);
+		if ($parent === $dir)
+			break;
+		$dir = $parent;
+	}
+	return $root = bank_ref_patterns_norm_path(dirname(dirname(__DIR__)));
+}
+
+/** Path from FA root to this extension directory (e.g. modules/bank_ref_patterns). */
+function bank_ref_patterns_rel_path()
+{
+	static $rel;
+
+	if ($rel !== null)
+		return $rel;
+
+	$root = bank_ref_patterns_fa_root();
+	$here = bank_ref_patterns_norm_path(realpath(__DIR__) ?: __DIR__);
+	$prefix = $root . '/';
+	if (strpos($here, $prefix) === 0)
+		return $rel = substr($here, strlen($prefix));
+
+	return $rel = '';
+}
+
+/** $path_to_root for entry scripts in this package (FA convention: ../.. per level). */
+function bank_ref_patterns_path_to_root_for_script()
+{
+	$rel = bank_ref_patterns_rel_path();
+	if ($rel === '')
+		return '../..';
+	$depth = substr_count($rel, '/') + 1;
+	return implode('/', array_fill(0, $depth, '..'));
+}
+
+/** Menu / link target for bank_ref_patterns_setup.php (no fixed host or port). */
+function bank_ref_patterns_setup_menu_url()
+{
+	global $path_to_root;
+	$root = !empty($path_to_root) ? bank_ref_patterns_norm_path($path_to_root) : bank_ref_patterns_fa_root();
+	$rel = bank_ref_patterns_rel_path();
+	return rtrim($root, '/') . '/' . $rel . '/bank_ref_patterns_setup.php?';
+}
+
 /**
  * Load config row id=1 or defaults.
  */
@@ -50,6 +122,51 @@ function bank_ref_patterns_enabled()
 	if (!$cfg)
 		return false;
 	return isset($cfg['enabled']) && (int)$cfg['enabled'] === 1;
+}
+
+/** Transaction types handled by this extension. */
+function bank_ref_patterns_supported_types()
+{
+	return array(ST_BANKPAYMENT, ST_BANKDEPOSIT, ST_CUSTPAYMENT, ST_SUPPAYMENT);
+}
+
+/** payment_pattern for outflows; deposit_pattern for inflows. */
+function bank_ref_patterns_pattern_for_type($trans_type, $cfg)
+{
+	if (in_array($trans_type, array(ST_BANKPAYMENT, ST_SUPPAYMENT)))
+		return @$cfg['payment_pattern'];
+	if (in_array($trans_type, array(ST_BANKDEPOSIT, ST_CUSTPAYMENT)))
+		return @$cfg['deposit_pattern'];
+	return null;
+}
+
+/** Add missing config columns on companies installed before v1.0.3 schema. */
+function bank_ref_patterns_ensure_schema()
+{
+	if (!bank_ref_patterns_tables_ready())
+		return false;
+
+	$cols = array(
+		'refl_custpay_id' => "ADD COLUMN `refl_custpay_id` int(11) NOT NULL DEFAULT 0",
+		'refl_suppay_id' => "ADD COLUMN `refl_suppay_id` int(11) NOT NULL DEFAULT 0",
+		'saved_custpay_pattern' => "ADD COLUMN `saved_custpay_pattern` varchar(35) NOT NULL DEFAULT ''",
+		'saved_suppay_pattern' => "ADD COLUMN `saved_suppay_pattern` varchar(35) NOT NULL DEFAULT ''",
+	);
+	$added = false;
+	foreach ($cols as $col => $alter) {
+		$res = @db_query("SHOW COLUMNS FROM " . TB_PREF . "bank_ref_pattern_config LIKE " . db_escape($col));
+		if ($res && db_num_rows($res) > 0)
+			continue;
+		@db_query("ALTER TABLE " . TB_PREF . "bank_ref_pattern_config " . $alter, "bank ref schema");
+		$added = true;
+	}
+	if ($added) {
+		bank_ref_patterns_clear_config_cache();
+		$cfg = bank_ref_patterns_get_config();
+		if (isset($cfg['enabled']) && (int)$cfg['enabled'] === 1)
+			bank_ref_patterns_patch_reflines_install();
+	}
+	return true;
 }
 
 /**
@@ -158,6 +275,9 @@ function bank_ref_patterns_build($trans_type, $bank_account_id, $date_sql, $allo
 {
 	global $path_to_root;
 
+	if (!in_array($trans_type, bank_ref_patterns_supported_types()))
+		return null;
+
 	if ($bank_account_id === null || $bank_account_id === '' || !$date_sql)
 		return null;
 
@@ -165,9 +285,9 @@ function bank_ref_patterns_build($trans_type, $bank_account_id, $date_sql, $allo
 		include_once($path_to_root . "/includes/banking.inc");
 
 	$cfg = bank_ref_patterns_get_config();
-	$pattern = ($trans_type == ST_BANKPAYMENT)
-		? $cfg['payment_pattern']
-		: $cfg['deposit_pattern'];
+	$pattern = bank_ref_patterns_pattern_for_type($trans_type, $cfg);
+	if ($pattern === null || $pattern === '')
+		return null;
 
 	$curr = get_bank_account_currency($bank_account_id);
 	$user = @$_SESSION['wa_current_user']->user;
@@ -189,11 +309,48 @@ function bank_ref_patterns_build($trans_type, $bank_account_id, $date_sql, $allo
 }
 
 /**
+ * Set $_POST['ref'] on AR/AP/bank entry screens when addon is active.
+ * Returns false when posting with AUTO and generation failed.
+ */
+function bank_ref_patterns_try_set_form_ref($trans_type, $bank_account, $date, $allocate, $is_new)
+{
+	if (!$is_new || !bank_ref_patterns_enabled())
+		return true;
+
+	if ($bank_account === null || $bank_account === '' || !$date || !is_date($date))
+		return true;
+
+	$ref = bank_ref_patterns_build($trans_type, $bank_account, date2sql($date), $allocate);
+	if ($ref !== null && $ref !== '') {
+		$_POST['ref'] = $ref;
+		return true;
+	}
+	if ($allocate && strtoupper(trim((string)get_post('ref'))) === 'AUTO') {
+		display_error(_('Addon is active but failed to generate bank reference. Transaction was not posted to avoid saving AUTO. Please verify date, bank account currency, and pattern tokens.'), true);
+		return false;
+	}
+	return true;
+}
+
+/** Preview reference for form display; falls back when addon off or build fails. */
+function bank_ref_patterns_form_ref($trans_type, $bank_account, $date, $fallback_ref)
+{
+	if (!bank_ref_patterns_enabled())
+		return $fallback_ref;
+	if ($bank_account === null || $bank_account === '' || !$date || !is_date($date))
+		return $fallback_ref;
+	$ref = bank_ref_patterns_build($trans_type, $bank_account, date2sql($date), false);
+	return ($ref !== null && $ref !== '') ? $ref : $fallback_ref;
+}
+
+/**
  * Runs for every user on gl_bank.php — no extra role check; only FA’s usual payment/deposit
  * rights apply.
  */
 function bank_ref_patterns_try_pre_header()
 {
+	bank_ref_patterns_ensure_company_provisioned();
+
 	if (!function_exists('basename') || basename(@$_SERVER['PHP_SELF']) != 'gl_bank.php')
 		return;
 
@@ -233,7 +390,7 @@ function bank_ref_patterns_try_pre_header()
  */
 function bank_ref_patterns_try_db_prewrite(&$args, $trans_type)
 {
-	if ($trans_type != ST_BANKPAYMENT && $trans_type != ST_BANKDEPOSIT)
+	if (!in_array($trans_type, bank_ref_patterns_supported_types()))
 		return;
 	if (!bank_ref_patterns_enabled())
 		return;
@@ -246,11 +403,17 @@ function bank_ref_patterns_try_db_prewrite(&$args, $trans_type)
 	if ($ref !== '' && strtoupper($ref) !== 'AUTO')
 		return;
 
-	if (!isset($args->from_account) || $args->from_account === '' || empty($args->date_))
+	$bank = null;
+	if (isset($args->from_account) && $args->from_account !== '')
+		$bank = $args->from_account;
+	elseif (isset($args->bank_account) && $args->bank_account !== '')
+		$bank = $args->bank_account;
+
+	if ($bank === null || $bank === '' || empty($args->date_))
 		return;
 
 	$date_sql = date2sql($args->date_);
-	$new_ref = bank_ref_patterns_build($trans_type, $args->from_account, $date_sql, true);
+	$new_ref = bank_ref_patterns_build($trans_type, $bank, $date_sql, true);
 	if ($new_ref !== null && $new_ref !== '')
 		$args->ref = $new_ref;
 }
@@ -258,56 +421,51 @@ function bank_ref_patterns_try_db_prewrite(&$args, $trans_type)
 /** Legacy refline pattern so any non-empty reference passes validation. */
 define('BANK_REF_LEGACY_PATTERN', 'AUTO');
 
+function bank_ref_patterns_patch_one_refline($trans_type, $cfg_id_field, $cfg_pattern_field)
+{
+	$sql = "SELECT id, pattern FROM " . TB_PREF . "reflines WHERE trans_type=" . db_escape($trans_type)
+		. " AND `default`=1 AND inactive=0 ORDER BY id ASC LIMIT 1";
+	$res = db_query($sql, "refline type " . $trans_type);
+	if (!$row = db_fetch($res))
+		return;
+
+	$upd = "UPDATE " . TB_PREF . "bank_ref_pattern_config SET " . $cfg_id_field . "=" . db_escape($row['id']);
+	if ($row['pattern'] != BANK_REF_LEGACY_PATTERN)
+		$upd .= ", " . $cfg_pattern_field . "=" . db_escape($row['pattern']);
+	$upd .= " WHERE id=1";
+	db_query($upd, "cfg refline " . $trans_type);
+	db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape(BANK_REF_LEGACY_PATTERN)
+		. ", description=" . db_escape(_("Automatic (bank ref patterns extension)"))
+		. " WHERE id=" . db_escape($row['id']), "patch refline " . $trans_type);
+}
+
+function bank_ref_patterns_restore_one_refline($cfg, $cfg_id_field, $cfg_pattern_field)
+{
+	if (empty($cfg[$cfg_id_field]) || @$cfg[$cfg_pattern_field] === '')
+		return;
+	db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape($cfg[$cfg_pattern_field])
+		. ", description='' WHERE id=" . db_escape($cfg[$cfg_id_field]), "restore refline");
+}
+
 /**
- * Point default bank payment/deposit reflines to a legacy pattern and backup originals.
+ * Point default payment/deposit reflines to a legacy pattern and backup originals.
  */
 function bank_ref_patterns_patch_reflines_install()
 {
-	/* payment */
-	$sql = "SELECT id, pattern FROM " . TB_PREF . "reflines WHERE trans_type=" . ST_BANKPAYMENT
-		. " AND `default`=1 AND inactive=0 ORDER BY id ASC LIMIT 1";
-	$res = db_query($sql, "refline payment");
-	if ($pay = db_fetch($res))
-	{
-		$upd = "UPDATE " . TB_PREF . "bank_ref_pattern_config SET refl_pay_id=" . db_escape($pay['id']);
-		if ($pay['pattern'] != BANK_REF_LEGACY_PATTERN)
-			$upd .= ", saved_pay_pattern=" . db_escape($pay['pattern']);
-		$upd .= " WHERE id=1";
-		db_query($upd, "cfg pay");
-		db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape(BANK_REF_LEGACY_PATTERN)
-			. ", description=" . db_escape(_("Automatic (bank ref patterns extension)"))
-			. " WHERE id=" . db_escape($pay['id']), "patch refline payment");
-	}
-	/* deposit */
-	$sql = "SELECT id, pattern FROM " . TB_PREF . "reflines WHERE trans_type=" . ST_BANKDEPOSIT
-		. " AND `default`=1 AND inactive=0 ORDER BY id ASC LIMIT 1";
-	$res = db_query($sql, "refline deposit");
-	if ($dep = db_fetch($res))
-	{
-		$upd = "UPDATE " . TB_PREF . "bank_ref_pattern_config SET refl_dep_id=" . db_escape($dep['id']);
-		if ($dep['pattern'] != BANK_REF_LEGACY_PATTERN)
-			$upd .= ", saved_dep_pattern=" . db_escape($dep['pattern']);
-		$upd .= " WHERE id=1";
-		db_query($upd, "cfg dep");
-		db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape(BANK_REF_LEGACY_PATTERN)
-			. ", description=" . db_escape(_("Automatic (bank ref patterns extension)"))
-			. " WHERE id=" . db_escape($dep['id']), "patch refline deposit");
-	}
+	bank_ref_patterns_ensure_schema();
+	bank_ref_patterns_patch_one_refline(ST_BANKPAYMENT, 'refl_pay_id', 'saved_pay_pattern');
+	bank_ref_patterns_patch_one_refline(ST_BANKDEPOSIT, 'refl_dep_id', 'saved_dep_pattern');
+	bank_ref_patterns_patch_one_refline(ST_CUSTPAYMENT, 'refl_custpay_id', 'saved_custpay_pattern');
+	bank_ref_patterns_patch_one_refline(ST_SUPPAYMENT, 'refl_suppay_id', 'saved_suppay_pattern');
 }
 
 function bank_ref_patterns_patch_reflines_remove()
 {
 	$cfg = bank_ref_patterns_get_config();
-	if (!empty($cfg['refl_pay_id']) && @$cfg['saved_pay_pattern'] !== '')
-	{
-		db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape($cfg['saved_pay_pattern'])
-			. ", description='' WHERE id=" . db_escape($cfg['refl_pay_id']), "restore refline pay");
-	}
-	if (!empty($cfg['refl_dep_id']) && @$cfg['saved_dep_pattern'] !== '')
-	{
-		db_query("UPDATE " . TB_PREF . "reflines SET pattern=" . db_escape($cfg['saved_dep_pattern'])
-			. ", description='' WHERE id=" . db_escape($cfg['refl_dep_id']), "restore refline dep");
-	}
+	bank_ref_patterns_restore_one_refline($cfg, 'refl_pay_id', 'saved_pay_pattern');
+	bank_ref_patterns_restore_one_refline($cfg, 'refl_dep_id', 'saved_dep_pattern');
+	bank_ref_patterns_restore_one_refline($cfg, 'refl_custpay_id', 'saved_custpay_pattern');
+	bank_ref_patterns_restore_one_refline($cfg, 'refl_suppay_id', 'saved_suppay_pattern');
 }
 
 /**
@@ -431,6 +589,58 @@ function bank_ref_patterns_apply_core_patches($check_only=false)
 		),
 	), $check_only);
 
+	$cust_pay = $path_to_root . '/sales/customer_payments.php';
+	$supp_pay = $path_to_root . '/purchasing/supplier_payment.php';
+
+	$ok = $ok && bank_ref_patterns_patch_file($refs, array(
+		array(
+			'check' => "ST_SUPPAYMENT => array('date', 'user', 'currency'),",
+			'old'   => "ST_SUPPAYMENT => array('date', 'user'),",
+			'new'   => "ST_SUPPAYMENT => array('date', 'user', 'currency'),",
+		),
+		array(
+			'check' => "ST_CUSTPAYMENT => array('date', 'user', 'currency'),",
+			'old'   => "ST_CUSTPAYMENT => array('date', 'user'),",
+			'new'   => "ST_CUSTPAYMENT => array('date', 'user', 'currency'),",
+		),
+		array(
+			'check' => "ST_CUSTPAYMENT, ST_SUPPAYMENT",
+			'old'   => "if (!in_array(\$type, array(ST_BANKPAYMENT, ST_BANKDEPOSIT)))",
+			'new'   => "if (!in_array(\$type, array(ST_BANKPAYMENT, ST_BANKDEPOSIT, ST_CUSTPAYMENT, ST_SUPPAYMENT)))",
+		),
+	), $check_only);
+
+	$ok = $ok && bank_ref_patterns_patch_file($cust_pay, array(
+		array(
+			'check' => "bank_ref_patterns_try_set_form_ref(ST_CUSTPAYMENT",
+			'old'   => "\tif (!\$_SESSION['alloc']->trans_no && !isset(\$_POST['charge'])) \n\t\t\$_POST['ref'] = \$Refs->get_next(ST_CUSTPAYMENT, null, array(\n\t\t\t'customer' => get_post('customer_id'), 'date' => get_post('DateBanked')));",
+			'new'   => "\tif (!\$_SESSION['alloc']->trans_no && !isset(\$_POST['charge'])) {\n\t\tif (function_exists('bank_ref_patterns_enabled') && bank_ref_patterns_enabled())\n\t\t\tbank_ref_patterns_try_set_form_ref(ST_CUSTPAYMENT, get_post('bank_account'),\n\t\t\t\tget_post('DateBanked'), isset(\$_POST['AddPaymentItem']), true);\n\t\telse\n\t\t\t\$_POST['ref'] = \$Refs->get_next(ST_CUSTPAYMENT, null, array(\n\t\t\t\t'customer' => get_post('customer_id'), 'date' => get_post('DateBanked')));\n\t}",
+		),
+		array(
+			'check' => "array('date' => get_post('DateBanked'), 'bank_account' => get_post('bank_account'))",
+			'old'   => "ref_row(_(\"Reference:\"), 'ref','' , null, '', ST_CUSTPAYMENT);",
+			'new'   => "ref_row(_(\"Reference:\"), 'ref','' , null, '', ST_CUSTPAYMENT,\n\t\tarray('date' => get_post('DateBanked'), 'bank_account' => get_post('bank_account')));",
+		),
+		array(
+			'check' => "bank_ref_patterns_try_set_form_ref(ST_CUSTPAYMENT, get_post('bank_account'),\n\t\t\tget_post('DateBanked'), true, true)",
+			'old'   => "\tif (!check_reference(\$_POST['ref'], ST_CUSTPAYMENT, @\$_POST['trans_no'])) {",
+			'new'   => "\tif (!\$_SESSION['alloc']->trans_no && function_exists('bank_ref_patterns_enabled') && bank_ref_patterns_enabled()) {\n\t\tif (!bank_ref_patterns_try_set_form_ref(ST_CUSTPAYMENT, get_post('bank_account'),\n\t\t\tget_post('DateBanked'), true, true))\n\t\t\treturn false;\n\t}\n\n\tif (!check_reference(\$_POST['ref'], ST_CUSTPAYMENT, @\$_POST['trans_no'])) {",
+		),
+	), $check_only);
+
+	$ok = $ok && bank_ref_patterns_patch_file($supp_pay, array(
+		array(
+			'check' => "bank_ref_patterns_form_ref(ST_SUPPAYMENT",
+			'old'   => "    ref_row(_(\"Reference:\"), 'ref', '', \$Refs->get_next(ST_SUPPAYMENT, null, \n    \tarray('supplier'=>get_post('supplier_id'), 'date'=>get_post('DatePaid'))), false, ST_SUPPAYMENT);",
+			'new'   => "    \$supp_ref = \$Refs->get_next(ST_SUPPAYMENT, null,\n    \tarray('supplier'=>get_post('supplier_id'), 'date'=>get_post('DatePaid')));\n    if (function_exists('bank_ref_patterns_form_ref'))\n    \t\$supp_ref = bank_ref_patterns_form_ref(ST_SUPPAYMENT, get_post('bank_account'),\n    \t\tget_post('DatePaid'), \$supp_ref);\n    ref_row(_(\"Reference:\"), 'ref', '', \$supp_ref, false, ST_SUPPAYMENT,\n    \tarray('date' => get_post('DatePaid'), 'bank_account' => get_post('bank_account')));",
+		),
+		array(
+			'check' => "bank_ref_patterns_try_set_form_ref(ST_SUPPAYMENT",
+			'old'   => "\tif (!check_reference(\$_POST['ref'], ST_SUPPAYMENT))",
+			'new'   => "\tif (function_exists('bank_ref_patterns_enabled') && bank_ref_patterns_enabled()) {\n\t\tif (!bank_ref_patterns_try_set_form_ref(ST_SUPPAYMENT, get_post('bank_account'),\n\t\t\tget_post('DatePaid'), isset(\$_POST['ProcessSuppPayment']), true))\n\t\t\treturn false;\n\t}\n\n\tif (!check_reference(\$_POST['ref'], ST_SUPPAYMENT))",
+		),
+	), $check_only);
+
 	$ok = $ok && bank_ref_patterns_patch_file($bank_ui, array(
 		array(
 			'check' => "array('date' => get_post('date_'), 'bank_account' => get_post('bank_account'))",
@@ -468,10 +678,179 @@ function bank_ref_patterns_apply_core_patches($check_only=false)
 	return $ok;
 }
 
+/** SQL updates map for hooks::update_databases(). */
+function bank_ref_patterns_sql_updates()
+{
+	return array(
+		'bank_ref_patterns.sql' => array('bank_ref_pattern_config', 'id', null),
+	);
+}
+
+/** Extension id key in $installed_extensions arrays, or null. */
+function bank_ref_patterns_extension_key($extensions = null)
+{
+	if ($extensions === null) {
+		if (!function_exists('get_company_extensions')) {
+			$inc = bank_ref_patterns_fa_root() . '/admin/db/company_db.inc';
+			if (is_file($inc))
+				include_once($inc);
+		}
+		if (function_exists('get_company_extensions'))
+			$extensions = get_company_extensions(-1);
+		else
+			return null;
+	}
+	$our_path = bank_ref_patterns_rel_path();
+	foreach ($extensions as $id => $ext) {
+		if (@$ext['package'] === 'bank_ref_patterns')
+			return $id;
+		if ($our_path !== '' && bank_ref_patterns_norm_path(@$ext['path']) === $our_path)
+			return $id;
+		if (@$ext['path'] === 'modules/bank_ref_patterns' || @$ext['path'] === 'extensions/bank_ref_patterns')
+			return $id;
+	}
+	return null;
+}
+
+/**
+ * Mark extension active (or inactive) in root and every company installed_extensions.php.
+ */
+function bank_ref_patterns_set_active_all_companies($active = true)
+{
+	global $db_connections;
+
+	$fa_root = bank_ref_patterns_fa_root();
+	if (!function_exists('get_company_extensions')) {
+		include_once($fa_root . '/admin/db/company_db.inc');
+	}
+	if (!function_exists('write_extensions')) {
+		include_once($fa_root . '/admin/db/maintenance_db.inc');
+	}
+
+	$root_exts = get_company_extensions(-1);
+	$key = bank_ref_patterns_extension_key($root_exts);
+	if ($key === null)
+		return false;
+
+	$rel = bank_ref_patterns_rel_path();
+	if ($rel !== '')
+		$root_exts[$key]['path'] = $rel;
+
+	$root_exts[$key]['active'] = $active ? true : false;
+	if (!write_extensions($root_exts, -1))
+		return false;
+
+	$cnt = max(1, count_array($db_connections));
+	for ($i = 0; $i < $cnt; $i++) {
+		$company_exts = get_company_extensions($i);
+		if (!isset($company_exts[$key]))
+			$company_exts[$key] = $root_exts[$key];
+		else {
+			$company_exts[$key]['active'] = $active ? true : false;
+			if ($rel !== '')
+				$company_exts[$key]['path'] = $rel;
+		}
+		if (!write_extensions($company_exts, $i))
+			return false;
+	}
+	return true;
+}
+
+/**
+ * Runs after FA writes installed_extensions (local/repo install). Activates for all companies.
+ */
+function bank_ref_patterns_shutdown_activate_all_companies()
+{
+	bank_ref_patterns_set_active_all_companies(true);
+}
+
+/**
+ * Create extension tables for one company when missing (e.g. new company copied from root).
+ * Does not switch DB when already logged into that company.
+ */
+function bank_ref_patterns_ensure_company_provisioned($company = null)
+{
+	global $db_connections;
+
+	if (!function_exists('db_import')) {
+		$inc = bank_ref_patterns_fa_root() . '/admin/db/maintenance_db.inc';
+		if (is_file($inc))
+			include_once($inc);
+	}
+
+	if ($company === null) {
+		if (!function_exists('user_company'))
+			return false;
+		$company = user_company();
+	}
+	if (!isset($db_connections[$company]))
+		return false;
+
+	if (bank_ref_patterns_tables_ready()) {
+		bank_ref_patterns_ensure_schema();
+		return true;
+	}
+
+	$sql_file = __DIR__ . '/sql/bank_ref_patterns.sql';
+	$switched = false;
+	$restore = function_exists('user_company') ? user_company() : 0;
+
+	if (function_exists('user_company') && user_company() != $company) {
+		set_global_connection($company);
+		$switched = true;
+	}
+
+	$ok = db_import($sql_file, $db_connections[$company]);
+
+	if ($ok) {
+		bank_ref_patterns_clear_config_cache();
+		bank_ref_patterns_apply_enabled_state();
+	}
+
+	if ($switched) {
+		db_close();
+		set_global_connection($restore);
+	}
+
+	return (bool)$ok;
+}
+
+/** Per-company reflines alignment after tables exist (install / activate). */
+function bank_ref_patterns_finalize_company_state($company, $check_only = false)
+{
+	if ($check_only)
+		return true;
+
+	set_global_connection($company);
+	bank_ref_patterns_clear_config_cache();
+	if (bank_ref_patterns_tables_ready())
+		bank_ref_patterns_apply_enabled_state();
+	db_close();
+	set_global_connection(0);
+	return true;
+}
+
+/**
+ * Shared install/activate body: patch core once, then finalize every company in config_db.
+ */
+function bank_ref_patterns_setup_all_companies($check_only = false)
+{
+	global $db_connections;
+
+	if (!bank_ref_patterns_apply_core_patches($check_only))
+		return false;
+
+	foreach (array_keys($db_connections) as $comp) {
+		if (!bank_ref_patterns_finalize_company_state($comp, $check_only))
+			return false;
+	}
+	return true;
+}
+
 function bank_ref_patterns_forms_setup_hint()
 {
 	display_note(
-		_('Addon note: {CUR} is supported for Bank Payment and Bank Deposit reference patterns.'),
+		_('Addon note: {CUR} is supported for Bank Payment, Bank Deposit, Customer Payment, and Supplier Payment reference patterns.'),
 		0, 0, "class='small'"
 	);
 }

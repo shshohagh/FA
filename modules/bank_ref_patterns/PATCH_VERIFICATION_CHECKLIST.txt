@@ -11,7 +11,10 @@ Scope
 Patched core files expected by this extension:
 1) includes/references.inc
 2) gl/includes/ui/gl_bank_ui.inc
-3) admin/forms_setup.php
+3) sales/customer_payments.php
+4) purchasing/supplier_payment.php
+5) admin/forms_setup.php
+6) includes/db/class.reflines_db.inc
 
 
 Quick UI checks (no code inspection)
@@ -31,14 +34,15 @@ Quick UI checks (no code inspection)
    - Set a pattern like `{YYYY}{MM}{003}{CUR}`
    - Save
 
-4. Open bank payment/deposit entry:
+4. Open bank payment/deposit, customer payment, and supplier payment entry:
    - Select date and bank account
    - Verify generated reference includes currency suffix (example: `USD`)
 
 5. Open:
    Setup -> Reference lines
    Expected when extension is enabled:
-   - Default Bank Payment and Bank Deposit pattern shows `AUTO`
+   - Default Bank Payment, Bank Deposit, Customer Payment, and Supplier Payment
+     patterns show `AUTO`
 
 
 Code-level checks (optional, recommended for QA)
@@ -46,8 +50,8 @@ Code-level checks (optional, recommended for QA)
 A) `includes/references.inc`
 Confirm all below exist:
 - `CUR` token map entry (`'CUR' => 'currency'`)
-- Bank types include `currency` context for payment/deposit
-- Currency resolve helper for bank account context
+- Bank types include `currency` context for payment/deposit/customer payment/supplier payment
+- Currency resolve helper for bank account context (includes ST_CUSTPAYMENT, ST_SUPPAYMENT)
 - Pattern resolver supports `{CUR}` in generation and validation
 
 B) `gl/includes/ui/gl_bank_ui.inc`
@@ -56,7 +60,18 @@ Confirm reference row passes context array:
 - bank_account
 into `ref_row(...)`.
 
-C) `admin/forms_setup.php`
+C) `sales/customer_payments.php`
+Confirm:
+- `bank_ref_patterns_try_set_form_ref(ST_CUSTPAYMENT` in read_customer_data and can_process
+- `ref_row(...)` passes date and bank_account context
+
+D) `purchasing/supplier_payment.php`
+Confirm:
+- `bank_ref_patterns_form_ref(ST_SUPPAYMENT` before ref_row
+- `bank_ref_patterns_try_set_form_ref(ST_SUPPAYMENT` in check_inputs
+- `ref_row(...)` passes date and bank_account context
+
+E) `admin/forms_setup.php`
 Confirm both were injected:
 - include for `modules/bank_ref_patterns/bank_ref_patterns.inc` (guarded by file_exists)
 - call to `bank_ref_patterns_forms_setup_hint()` (guarded by function_exists)
@@ -71,7 +86,10 @@ Check backup folder exists after first patch run:
 Expected files:
 - references.inc.bak
 - gl_bank_ui.inc.bak
+- customer_payments.php.bak
+- supplier_payment.php.bak
 - forms_setup.php.bak
+- class.reflines_db.inc.bak
 
 Note: backups are created once and reused on later runs.
 
@@ -80,7 +98,7 @@ Failure handling
 ----------------
 If any expected patch is missing:
 1. Re-run Setup -> Install/Activate extensions -> Update/Install (or Activate toggle).
-2. Ensure web server user can write to the three core files.
+2. Ensure web server user can write to the patched core files.
 3. Check extension path in installed_extensions.php is:
    modules/bank_ref_patterns
 4. Re-test with PREINSTALL_CHECK.php and then repeat activation.

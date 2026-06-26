@@ -16,8 +16,9 @@ There **is no** separate security area with that name. This extension was change
   • **Configuration (this setup page):** enable **Bank accounts** for the role (Access setup
     → Role → **Banking & GL configuration** section → checkbox **Bank accounts** — same
     as for **GL → Maintenance → Bank accounts**).
-  • **Entering payments/deposits:** users only need their normal **Bank payment** /
-    **Bank deposit** rights; no extra extension role.
+  • **Entering payments/deposits:** users only need their normal rights for those
+    transactions (**Bank payment**, **Bank deposit**, **Customer payment**, **Supplier payment**);
+    no extra extension role.
 
 
 IMPORTANT — Avoid the standard “Reference lines” screen for {CUR}
@@ -46,8 +47,10 @@ numbering (see INSTALL.txt for technical behaviour).
 FrontAccounting normally assigns document references using fixed “reference lines”
 (reflines) for each transaction type. This extension adds a separate layer for:
 
-  • Bank account payments   (same transaction type as FA: bank payment)
-  • Bank account deposits   (same transaction type as FA: bank deposit)
+  • Bank account payments   (GL bank payment)
+  • Bank account deposits   (GL bank deposit)
+  • Customer payments       (Sales → Customer payment entry)
+  • Supplier payments       (Purchasing → Supplier payment entry)
 
 When the feature is turned on, the **Reference** field on those screens is filled using
 your **patterns**, the **posting date**, the **bank account’s currency**, and an internal
@@ -56,6 +59,10 @@ your **patterns**, the **posting date**, the **bank account’s currency**, and 
   202604001USD    or    202604001SGD
 
 depending on settings (see section 4).
+
+**Pattern mapping:** supplier payments and bank payments share the **payment pattern**;
+customer payments and bank deposits share the **deposit pattern**. Each transaction type
+keeps its own sequence counter.
 
 The extension does **not** change sales invoices, purchase invoices, journals, or
 other document types unless FrontAccounting itself links them elsewhere.

@@ -14,13 +14,19 @@ Important clarification
 Core (standard FrontAccounting) files changed
 ---------------------------------------------
 1) `includes/references.inc`
-   - Added `{CUR}` placeholder support for Bank Payment/Bank Deposit.
+   - Added `{CUR}` placeholder support for Bank Payment/Bank Deposit/Customer Payment/Supplier Payment.
    - Added bank currency context resolution and validation support.
 
 2) `gl/includes/ui/gl_bank_ui.inc`
    - Passed `bank_account` context into `ref_row()` so `{CUR}` can resolve from bank master.
 
-3) `admin/forms_setup.php`
+3) `sales/customer_payments.php`
+   - Addon reference generation on customer payment entry; bank context on `ref_row()`.
+
+4) `purchasing/supplier_payment.php`
+   - Addon reference generation on supplier payment entry; bank context on `ref_row()`.
+
+5) `admin/forms_setup.php`
    - Injected add-on include and setup hint for `{CUR}` support visibility.
 
 4) `installed_extensions.php`
@@ -47,4 +53,6 @@ Notes
 - If you need a pristine-core deployment, these core files need review/re-apply:
   - `includes/references.inc`
   - `gl/includes/ui/gl_bank_ui.inc`
+  - `sales/customer_payments.php`
+  - `purchasing/supplier_payment.php`
   - `admin/forms_setup.php`

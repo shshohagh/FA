@@ -1,7 +1,6 @@
 <?php
 /**********************************************************************
  * Hooks for Bank reference patterns extension.
- * Lives under extensions/ (not modules/) for packaging — SQL path overridden below.
  ***********************************************************************/
 
 class hooks_bank_ref_patterns extends hooks
@@ -12,8 +11,7 @@ class hooks_bank_ref_patterns extends hooks
 	}
 
 	/**
-	 * FrontAccounting core loads SQL from modules/{package}/sql/. We keep the extension in
-	 * extensions/bank_ref_patterns/, so import SQL from this directory instead.
+	 * SQL lives under modules/bank_ref_patterns/sql/ (not only modules/{name}/sql default).
 	 */
 	function update_databases($comp, $updates, $check_only = false)
 	{
@@ -58,10 +56,12 @@ class hooks_bank_ref_patterns extends hooks
 	{
 		global $path_to_root;
 
-		// SA_BANKACCOUNT — same as GL → Maintenance → Bank accounts (no extra extension role).
+		include_once __DIR__ . '/bank_ref_patterns.inc';
+		bank_ref_patterns_ensure_company_provisioned();
+
 		if ($app->id == 'GL')
 			$app->add_rapp_function(2, _("&Transaction reference patterns"),
-				$path_to_root . '/extensions/bank_ref_patterns/bank_ref_patterns_setup.php?', 'SA_BANKACCOUNT', MENU_MAINTENANCE);
+				bank_ref_patterns_setup_menu_url(), 'SA_BANKACCOUNT', MENU_MAINTENANCE);
 	}
 
 	function pre_header($fun_args)
@@ -73,34 +73,28 @@ class hooks_bank_ref_patterns extends hooks
 	function db_prewrite(&$args, $trans_type)
 	{
 		include_once __DIR__ . '/bank_ref_patterns.inc';
+		bank_ref_patterns_ensure_company_provisioned();
 		bank_ref_patterns_try_db_prewrite($args, $trans_type);
 		return true;
 	}
 
+	/**
+	 * Install: schema for every company, core patches once, enable all companies.
+	 * FA writes installed_extensions after this hook; shutdown sets active on all companies.
+	 */
 	function install_extension($check_only = true)
 	{
-		$updates = array(
-			'bank_ref_patterns.sql' => array('bank_ref_pattern_config', 'id', null),
-		);
+		include_once __DIR__ . '/bank_ref_patterns.inc';
+		$updates = bank_ref_patterns_sql_updates();
 		if (!$this->update_databases(-1, $updates, $check_only))
 			return false;
 		if ($check_only)
 			return true;
 
-		global $db_connections;
-		include_once __DIR__ . '/bank_ref_patterns.inc';
-		foreach (array_keys($db_connections) as $comp)
-		{
-			set_global_connection($comp);
-			if (!bank_ref_patterns_apply_core_patches(false)) {
-				set_global_connection(0);
-				return false;
-			}
-			bank_ref_patterns_clear_config_cache();
-			bank_ref_patterns_apply_enabled_state();
-			db_close();
-		}
-		set_global_connection(0);
+		if (!bank_ref_patterns_setup_all_companies(false))
+			return false;
+
+		register_shutdown_function('bank_ref_patterns_shutdown_activate_all_companies');
 		return true;
 	}
 
@@ -119,28 +113,23 @@ class hooks_bank_ref_patterns extends hooks
 			db_close();
 		}
 		set_global_connection(0);
+		bank_ref_patterns_set_active_all_companies(false);
 		return true;
 	}
 
 	function activate_extension($company, $check_only = true)
 	{
-		$updates = array(
-			'bank_ref_patterns.sql' => array('bank_ref_pattern_config', 'id', null),
-		);
+		include_once __DIR__ . '/bank_ref_patterns.inc';
+		$updates = bank_ref_patterns_sql_updates();
 		if (!$this->update_databases($company, $updates, $check_only))
 			return false;
 		if ($check_only)
 			return true;
 
-		include_once __DIR__ . '/bank_ref_patterns.inc';
-		set_global_connection($company);
-		if (!bank_ref_patterns_apply_core_patches(false)) {
-			set_global_connection(0);
+		if (!bank_ref_patterns_apply_core_patches(false))
 			return false;
-		}
-		bank_ref_patterns_clear_config_cache();
-		bank_ref_patterns_apply_enabled_state();
-		set_global_connection(0);
+		if (!bank_ref_patterns_finalize_company_state($company, false))
+			return false;
 		return true;
 	}
 

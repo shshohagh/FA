@@ -8,8 +8,12 @@ CREATE TABLE IF NOT EXISTS `0_bank_ref_pattern_config` (
   `memo` varchar(200) NOT NULL DEFAULT '',
   `refl_pay_id` int(11) NOT NULL DEFAULT 0,
   `refl_dep_id` int(11) NOT NULL DEFAULT 0,
+  `refl_custpay_id` int(11) NOT NULL DEFAULT 0,
+  `refl_suppay_id` int(11) NOT NULL DEFAULT 0,
   `saved_pay_pattern` varchar(35) NOT NULL DEFAULT '',
   `saved_dep_pattern` varchar(35) NOT NULL DEFAULT '',
+  `saved_custpay_pattern` varchar(35) NOT NULL DEFAULT '',
+  `saved_suppay_pattern` varchar(35) NOT NULL DEFAULT '',
   `enabled` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;

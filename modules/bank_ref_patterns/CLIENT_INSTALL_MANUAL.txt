@@ -44,11 +44,11 @@ After copy, this file should exist:
 3. In the extensions list, find:
      bank_ref_patterns
 4. Click Install (or Update, if already listed from repository metadata).
-5. Confirm the extension becomes Active for your company.
+5. Install activates the extension for every company in config_db.php automatically.
 
 Note:
-- If it is already installed but inactive, just activate it.
 - If not shown immediately, click Update/Refresh on the same page.
+- To disable for one company only, use Install/Activate extensions and uncheck Active for that company.
 
 
 3) What happens after install/activation
@@ -107,17 +107,22 @@ active runtime copy for client discovery and activation is the modules path.
 
 7) Client pre-install check (recommended)
 --------------------------------------------
-Before clicking Install/Activate in FrontAccounting, run the read-only
-pre-install readiness check:
+Before clicking Install/Activate in FrontAccounting, open this file in a browser
+using your real site URL (any host — on-prem, VPS, cPanel, cloud; HTTP or HTTPS;
+any port). Replace the path with where FrontAccounting is installed:
 
-  http://localhost/fa19.3/frontaccounting/modules/bank_ref_patterns/PREINSTALL_CHECK.php
+  https://YOUR-DOMAIN/path-to-frontaccounting/modules/bank_ref_patterns/PREINSTALL_CHECK.php
+
+Examples (yours will differ):
+  https://accounting.example.com/modules/bank_ref_patterns/PREINSTALL_CHECK.php
+  https://example.com:8443/fa/modules/bank_ref_patterns/PREINSTALL_CHECK.php
 
 If the check reports any `[FAIL]` items, do not install yet. Fix the reported
 issues (usually wrong location or an invalid `_init/config` format) and rerun
 the check until `Errors : 0`.
 
 Only after `Errors : 0` proceed to:
-Setup -> Install/Activate extensions -> Install -> Activate.
+Setup -> Install/Activate extensions -> Install.
 
 
 Related files

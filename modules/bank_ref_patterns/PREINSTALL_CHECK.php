@@ -37,6 +37,21 @@ function normalize(string $path): string
 	return str_replace('\\', '/', $path);
 }
 
+/** Locate FA root by marker file (works on any host, OS, or URL). */
+function locate_fa_root(string $startDir): ?string
+{
+	$dir = normalize(realpath($startDir) ?: $startDir);
+	for ($n = 0; $n < 10; $n++) {
+		if (is_file($dir . '/includes/session.inc'))
+			return $dir;
+		$parent = dirname($dir);
+		if ($parent === $dir)
+			break;
+		$dir = normalize($parent);
+	}
+	return null;
+}
+
 function read_config_kv(string $configPath): array
 {
 	$data = [];
@@ -69,18 +84,22 @@ out("Time: " . date('Y-m-d H:i:s'));
 out();
 
 $scriptDir = __DIR__;
-$rootDir = dirname(dirname($scriptDir)); // .../frontaccounting
 $moduleName = basename($scriptDir);
-$expectedModulePath = normalize($rootDir . '/modules/bank_ref_patterns');
-$actualModulePath = normalize($scriptDir);
+$rootDir = locate_fa_root($scriptDir);
+$actualModulePath = normalize(realpath($scriptDir) ?: $scriptDir);
+$relModulePath = $rootDir !== null
+	? ltrim(substr($actualModulePath, strlen(normalize($rootDir))), '/')
+	: '';
+$allowedRelPaths = array('modules/bank_ref_patterns', 'extensions/bank_ref_patterns');
 
 $errors = 0;
 $warnings = 0;
 
 out("Detected paths");
 out("--------------");
-out("FA root     : " . normalize($rootDir));
+out("FA root     : " . ($rootDir !== null ? $rootDir : '(not found)'));
 out("Module path : " . $actualModulePath);
+out("Relative    : " . ($relModulePath !== '' ? $relModulePath : '(unknown)'));
 out();
 
 out("Checks");
@@ -93,10 +112,14 @@ if ($moduleName === 'bank_ref_patterns') {
 	$errors++;
 }
 
-if ($actualModulePath === $expectedModulePath) {
-	pass("Module is under frontaccounting/modules/bank_ref_patterns.");
+if ($rootDir === null) {
+	fail("Cannot locate FrontAccounting root (missing includes/session.inc above this folder).");
+	$errors++;
+} elseif (in_array($relModulePath, $allowedRelPaths, true)) {
+	pass("Module is under FA at {$relModulePath}.");
 } else {
-	fail("Module location is not expected. Expected: {$expectedModulePath}");
+	fail("Module must be at modules/bank_ref_patterns or extensions/bank_ref_patterns under FA root.");
+	out("       Found relative path: " . ($relModulePath !== '' ? $relModulePath : '(empty)'));
 	$errors++;
 }
 
@@ -182,24 +205,28 @@ if (!is_file($configPath)) {
 			$warnings++;
 		}
 
-		if (($cfg['InstallPath'] ?? '') !== '' && normalize($cfg['InstallPath']) !== 'modules/bank_ref_patterns') {
-			warn("InstallPath is '{$cfg['InstallPath']}', expected 'modules/bank_ref_patterns'.");
+		if (($cfg['InstallPath'] ?? '') !== '' && $relModulePath !== ''
+			&& normalize($cfg['InstallPath']) !== $relModulePath) {
+			warn("InstallPath is '{$cfg['InstallPath']}' but folder is at '{$relModulePath}'.");
+			$warnings++;
+		} elseif (($cfg['InstallPath'] ?? '') !== ''
+			&& !in_array(normalize($cfg['InstallPath']), $allowedRelPaths, true)) {
+			warn("InstallPath is '{$cfg['InstallPath']}', expected modules/... or extensions/... under FA root.");
 			$warnings++;
 		}
 	}
 }
 
-$modulesDir = $rootDir . DIRECTORY_SEPARATOR . 'modules';
-if (is_dir($modulesDir)) {
-	if (is_readable($modulesDir)) {
-		pass("modules directory is readable.");
+if ($rootDir !== null) {
+	$modulesDir = $rootDir . DIRECTORY_SEPARATOR . 'modules';
+	if (is_dir($modulesDir) && is_readable($modulesDir)) {
+		pass("FA modules directory is readable.");
+	} elseif ($relModulePath === 'extensions/bank_ref_patterns') {
+		pass("Using extensions/ path (modules/ not required for this layout).");
 	} else {
-		fail("modules directory is not readable by PHP.");
+		fail("FA modules directory is missing or not readable by PHP.");
 		$errors++;
 	}
-} else {
-	fail("Cannot find frontaccounting/modules directory.");
-	$errors++;
 }
 
 out();

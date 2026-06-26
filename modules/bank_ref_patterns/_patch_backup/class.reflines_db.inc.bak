@@ -56,6 +56,8 @@ class reflines_db extends data_set {
 		{
 			$numph = 0;
 			foreach($match[1] as $ph) {
+				if (!is_numeric($ph))
+					$ph = strtoupper($ph);
 				if (is_numeric($ph))
 					$numph++;
 				elseif (!isset($refline_placeholders[$ph]) || !@in_array($refline_placeholders[$ph], $refline_options[$data['trans_type']])) {

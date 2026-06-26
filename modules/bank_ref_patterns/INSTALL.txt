@@ -22,10 +22,12 @@ Shipping to a customer
 3. Use: Setup → Install/Activate extensions → Update (refresh list), then Install.
    The local folder must be named `bank_ref_patterns` and placed under `modules/`.
 
-4. Activate the extension for the company. No separate extension security area is
-   required: automatic references apply to every role that can already enter bank
-   payments/deposits. The configuration screen uses the same permission as **Bank
-   accounts** (SA_BANKACCOUNT).
+4. On **Install** (local third-party or repository package), the extension is
+   activated automatically for **every company** listed in `config_db.php`
+   (company 0, 1, … n): database tables are created per company prefix, core files
+   are patched once, and the Active flag is set in each company's
+   `installed_extensions.php`. You do **not** need to repeat Activate for each
+   company unless you turned one off later.
 
 5. Open Banking & General Ledger → Maintenance → Transaction reference patterns.
 
@@ -39,26 +41,34 @@ Notes
   need to activate the addon. Patched files:
   - `includes/references.inc`
   - `gl/includes/ui/gl_bank_ui.inc`
+  - `sales/customer_payments.php`
+  - `purchasing/supplier_payment.php`
   - `admin/forms_setup.php`
 - Original file snapshots are backed up once under:
-  `modules/bank_ref_patterns/_patch_backup/`
+  `<InstallPath>/_patch_backup/` (next to this extension's hooks.php)
 - **Version compatibility:** FrontAccounting only activates extensions whose version is
   compatible with `version.php` (same major.minor policy). Local packages should use
   `'version' => '-'` in `installed_extensions.php`, **or** a version like `2.4.0` that
   matches your FA branch (e.g. 2.4.19). A semver like `1.0.0` will be refused on FA 2.4.x
   with “incompatible with current application version”.
-- SQL scripts are loaded from `modules/bank_ref_patterns/sql/`.
+- SQL scripts are loaded from this extension's `sql/` folder (path resolved at runtime).
+- No dependency on localhost, port 80, or a specific server folder layout beyond standard FA.
 
 Verify it is really running
 ---------------------------
-1. `installed_extensions.php` should list **`path` => `modules/bank_ref_patterns`**.
+1. `installed_extensions.php` should list **`path`** matching where the folder lives
+   (e.g. `modules/bank_ref_patterns` or `extensions/bank_ref_patterns`).
    A wrong path prevents hooks from loading when you activate the extension.
 2. The extension must be **Active** for the company (Install/Activate extensions screen).
-   Inactive = standard FA references only; your **Transaction reference patterns** page
-   may exist in the menu but the payment/deposit screen will not use addon numbering.
-3. After activation, **Setup → Reference lines**: the default **Bank Payment** and **Bank
-   Deposit** lines should show pattern **AUTO** (extension adjusts validation). If you still
-   see only `{YYYY}{MM}{001}` with no addon-driven references, the extension is not active
-   or the path is wrong.
-4. On **Transaction reference patterns**, set **Use custom references** to **Yes** and
+   After a normal install it is active for all companies. Inactive = standard FA references
+   only; your **Transaction reference patterns** page may exist in the menu but the
+   payment/deposit screen will not use addon numbering.
+3. **New company** created later (Setup → Company setup): extension entry is copied from
+   root with Active on; tables are created automatically the first time a user opens GL
+   (or bank payment) in that company.
+4. After activation, **Setup → Reference lines**: the default **Bank Payment**, **Bank
+   Deposit**, **Customer Payment**, and **Supplier Payment** lines should show pattern
+   **AUTO** (extension adjusts validation). If you still see only `{001}/{YYYY}` with
+   no addon-driven references, the extension is not active or the path is wrong.
+5. On **Transaction reference patterns**, set **Use custom references** to **Yes** and
    include `{CUR}` in the pattern if you want a currency suffix (e.g. 202605001USD).

@@ -1,0 +1,110 @@
+---
+description: Bank Reference Patterns FA extension — architecture, patches, and conventions
+alwaysApply: true
+---
+
+# Bank Reference Patterns (FrontAccounting extension)
+
+## Purpose
+
+Custom automatic references for **Bank Payment**, **Bank Deposit**, **Customer Payment**, and **Supplier Payment**, with configurable patterns (e.g. `{YYYY}{MM}{003}{CUR}`). Also adds **`{CUR}`** token support in standard Transaction References for those types via core patches.
+
+## Layout & deployment
+
+- **Install path:** `modules/bank_ref_patterns/` under the FA root (folder containing `includes/`, `gl/`, `admin/`).
+- **`installed_extensions.php`:** `path` must be `modules/bank_ref_patterns` or hooks will not load.
+- **Version:** `_init/config` uses `2.4.0` (FA 2.4.x compatible). Use `'-'` or matching major.minor — semver like `1.0.0` is refused on FA 2.4.x.
+- **Paths:** Resolved at runtime via `bank_ref_patterns_fa_root()` / `bank_ref_patterns_rel_path()` — no host, port, or machine-specific paths in code.
+
+## Key files
+
+| File | Role |
+|------|------|
+| `hooks.php` | `install_extension` / `activate` → DB + core patches; `pre_header` / `db_prewrite` hooks |
+| `bank_ref_patterns.inc` | Config, token expansion, sequences, in-place core patching |
+| `bank_ref_patterns_setup.php` | GL → Maintenance → Transaction reference patterns (SA_BANKACCOUNT) |
+| `sql/bank_ref_patterns.sql` | `bank_ref_pattern_config`, `bank_ref_sequence` |
+| `PREINSTALL_CHECK.php` | Pre-flight checks before activation |
+| `PATCH_VERIFICATION_CHECKLIST.txt` | Post-install QA (UI + code markers) |
+
+## Core files patched on activate (search-string replace, once-backed-up)
+
+1. `includes/references.inc` — `{CUR}`, bank currency context for bank + AR/AP payment types, validation
+2. `gl/includes/ui/gl_bank_ui.inc` — `ref_row()` context: `date`, `bank_account`
+3. `sales/customer_payments.php` — addon ref generation + `ref_row()` bank context
+4. `purchasing/supplier_payment.php` — addon ref generation + `ref_row()` bank context
+5. `admin/forms_setup.php` — include + `bank_ref_patterns_forms_setup_hint()` (modules path preferred over extensions)
+6. `includes/db/class.reflines_db.inc` — uppercase non-numeric placeholders in validation
+
+Backups: `modules/bank_ref_patterns/_patch_backup/*.bak` (created once).
+
+## Runtime flow
+
+- **Enabled:** `bank_ref_pattern_config.enabled = 1` and tables exist.
+- **pre_header** on `gl_bank.php`: preview/build ref on date/bank change; allocate on Process.
+- **db_prewrite:** safety net if ref blank/`AUTO` on new bank/customer/supplier payment or bank deposit.
+- **Reflines:** when enabled, default patterns for all four types set to `AUTO`; originals saved in config and restored on disable/uninstall.
+
+## Tokens & sequences
+
+- Date/user/currency: `{YYYY}`, `{YY}`, `{MM}`, `{CUR}`, `{UU}` via `bank_ref_patterns_expand_tokens()`.
+- Sequence: first `{NNN}` width (e.g. `{003}`); stored per `trans_type` + `yyyymm` + optional currency key (`sequence_mode` A/B).
+- Default pattern: `{YYYY}{MM}{003}{CUR}`.
+
+## Coding conventions
+
+- PHP matching FA style: `TB_PREF`, `db_escape`, `begin_transaction`, `_()` for strings.
+- Guard optional includes with `file_exists` / `function_exists`.
+- Prefer extending `bank_ref_patterns.inc` over duplicating patch logic.
+- **Do not** edit unrelated core files; patch only via `bank_ref_patterns_apply_core_patches()` operations.
+- After core/patch changes, update `PATCH_VERIFICATION_CHECKLIST.txt` and `CHANGED_FILES_TRACKER.txt` if scope changes.
+
+## Multi-company install (0 … n)
+
+FA normally requires per-company activation; this extension overrides that:
+
+- **`install_extension`**: `update_databases(-1)` for all `config_db.php` companies; core patches once; `bank_ref_patterns_set_active_all_companies(true)` via **shutdown** (runs after FA writes `installed_extensions.php`).
+- **`bank_ref_patterns_ensure_company_provisioned()`**: lazy SQL import when a company is active but tables missing (new company after install).
+- **`install_options` / `pre_header` / `db_prewrite` / setup page**: call ensure for current company.
+- Per-company `tbpref` (e.g. `1_`) → tables `1_bank_ref_pattern_config`, `1_bank_ref_sequence`.
+
+## Verification quick path
+
+Setup → Install/Activate → activate company → **Transaction reference patterns** (custom refs Yes) → bank payment screen shows currency suffix → Setup → Reference lines shows `AUTO` for bank types. See `PATCH_VERIFICATION_CHECKLIST.txt` for full list.
+
+## Database tables — confirm they exist
+
+Extension tables: `{tbpref}bank_ref_pattern_config`, `{tbpref}bank_ref_sequence` (e.g. `1_bank_ref_pattern_config` when `tbpref` is `1_`).
+
+**Prefix `1_` is company index 1 in FA**, not necessarily “company 1” in the UI. Always read the real prefix from `config_db.php` → `$db_connections[N]['tbpref']` for that company index. If `tbpref` is `0_`, tables are `0_bank_ref_*` — do not assume `1_`.
+
+### SQL (recommended)
+
+Connect to the company's database (`config_db.php` → `dbname` for that index).
+
+```sql
+SHOW TABLES LIKE '1_bank_ref%';
+-- Expect: 1_bank_ref_pattern_config, 1_bank_ref_sequence
+
+SELECT * FROM 1_bank_ref_pattern_config WHERE id = 1;
+```
+
+Missing table → MySQL error `Table 'dbname.1_bank_ref_pattern_config' doesn't exist`.
+
+CLI: `mysql -u USER -p DATABASE -e "SHOW TABLES LIKE '1_bank_ref%';"`
+
+### Indirect (FA UI)
+
+No built-in “show extension tables” screen. Infer from behavior:
+- **GL → Maintenance → Transaction reference patterns** opens and saves → config table almost certainly exists.
+- Extension **active** for that company but screen errors/empty → tables may be missing; re-activate for that company.
+
+### If tables are missing
+
+1. Log into **that company** in FA.
+2. **Setup → Install/Activate extensions** → select the correct **company** in the dropdown.
+3. Set **Bank reference patterns** to **Active** → **Update** (watch for errors).
+
+Runs `activate_extension()` and imports `sql/bank_ref_patterns.sql` (`0_` in SQL replaced by actual `tbpref` during import).
+
+When helping users, ask for or read `config_db.php` entry (`tbpref`, `dbname`) for their company index to give exact table names.

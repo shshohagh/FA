@@ -2,12 +2,14 @@
 /**********************************************************************
  * Configuration: bank payment / deposit reference patterns.
  ***********************************************************************/
+include_once(__DIR__ . '/bank_ref_patterns.inc');
+
 $page_security = 'SA_BANKACCOUNT';
-$path_to_root = dirname(dirname(__DIR__));
+$path_to_root = bank_ref_patterns_path_to_root_for_script();
 include_once($path_to_root . '/includes/session.inc');
 include_once($path_to_root . '/includes/date_functions.inc');
 include_once($path_to_root . '/includes/ui.inc');
-include_once(__DIR__ . '/bank_ref_patterns.inc');
+bank_ref_patterns_ensure_company_provisioned();
 
 $help_context = 'Transaction reference patterns';
 page(_($help_context), false, false, '', '');
@@ -69,16 +71,16 @@ $custom_on = isset($cfg['enabled']) && (int)$cfg['enabled'] === 1;
 start_form();
 
 if ($custom_on)
-	display_notification_centered(_('Current mode: ACTIVE - addon patterns are applied to bank payments/deposits.'));
+	display_notification_centered(_('Current mode: ACTIVE - addon patterns are applied to bank payments, bank deposits, customer payments, and supplier payments.'));
 else
-	display_note(_('Current mode: STANDARD - core FrontAccounting references are used for bank payments/deposits.'));
+	display_note(_('Current mode: STANDARD - core FrontAccounting references are used for those payment types.'));
 
 start_table(TABLESTYLE2);
 
-yesno_list_row(_('Use custom references for bank payments and deposits'), 'enabled',
+yesno_list_row(_('Use custom references for bank and AR/AP payments'), 'enabled',
 	isset($cfg['enabled']) ? (int)$cfg['enabled'] : 0, _('Yes'), _('No'));
 
-display_note(_('Turn off to use standard FrontAccounting reference rules for payments and deposits.'));
+display_note(_('Turn off to use standard FrontAccounting reference rules. When on: supplier and bank payments use the payment pattern; customer payments and bank deposits use the deposit pattern.'));
 display_heading(_('Sequence numbering'));
 $mode_opts = array(
 	'A' => _('Option A - separate sequence per currency (e.g. USD 001, SGD 001)'),
@@ -90,8 +92,8 @@ display_heading(_('Patterns'));
 label_row(_('Allowed tokens:'), '<span class="small_note">'
 	. '{YYYY} {YY} {MM} {UU} ' . _('(user)') . ' {CUR} ' . _('(bank account currency)') . ', '
 	. _('and one numeric block such as') . ' {001}</span>', "class='tableheader2'", "colspan=2");
-text_row(_('Bank payment pattern:'), 'payment_pattern', @$cfg['payment_pattern'], 50, 80);
-text_row(_('Bank deposit pattern:'), 'deposit_pattern', @$cfg['deposit_pattern'], 50, 80);
+text_row(_('Bank payment pattern (also supplier payments):'), 'payment_pattern', @$cfg['payment_pattern'], 50, 80);
+text_row(_('Bank deposit pattern (also customer payments):'), 'deposit_pattern', @$cfg['deposit_pattern'], 50, 80);
 textarea_row(_('Memo:'), 'memo_', @$cfg['memo'], 50, 3);
 
 end_table(1);

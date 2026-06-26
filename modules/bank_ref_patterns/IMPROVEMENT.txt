@@ -1,0 +1,170 @@
+Bank Reference Patterns — Improvements Summary
+==============================================
+Document version: 2026-05-17
+Applies to: extension package bank_ref_patterns (FrontAccounting 2.4.x)
+
+
+Overview
+--------
+This release improves installation, multi-company support, and deployment portability.
+A single Install from Setup -> Install/Activate extensions is intended to be sufficient
+for all companies defined in config_db.php (company 0, 1, … n), without repeating
+Activate for each company. The codebase no longer assumes a specific host, port, or
+local development path.
+
+
+1) Multi-company install (one action for all companies)
+-------------------------------------------------------
+
+Problem (before)
+  FrontAccounting normally requires activating an extension separately for each
+  company from the dropdown on Install/Activate extensions. Tables are created per
+  company table prefix (e.g. 0_, 1_), and hooks only run when Active is set in that
+  company's installed_extensions.php.
+
+Improvement (after)
+  - install_extension():
+      * Creates database tables for every company in config_db.php (update_databases -1).
+      * Applies core file patches once (shared PHP files under FA root).
+      * Finalizes reflines/state per company.
+      * Registers a shutdown handler to set Active=true in root and every
+        company/N/installed_extensions.php after FA writes the extension list.
+  - New companies created later (Setup -> Company setup):
+      * FA copies root installed_extensions (with Active on).
+      * bank_ref_patterns_ensure_company_provisioned() creates missing tables on first
+        use (GL menu, bank payment, or setup page).
+  - Uninstall clears reflines per company and sets Active=false for all companies.
+
+New / updated functions (bank_ref_patterns.inc, hooks.php)
+  - bank_ref_patterns_sql_updates()
+  - bank_ref_patterns_setup_all_companies()
+  - bank_ref_patterns_finalize_company_state()
+  - bank_ref_patterns_set_active_all_companies()
+  - bank_ref_patterns_shutdown_activate_all_companies()
+  - bank_ref_patterns_ensure_company_provisioned()
+
+Operator note
+  Per-company configuration (Use custom references = Yes, patterns) is still stored
+  in each company's database. Install enables the extension everywhere; each company
+  may need its own settings on Transaction reference patterns.
+
+
+2) Portable paths (any server environment)
+------------------------------------------
+
+Problem (before)
+  Some paths were hardcoded to modules/bank_ref_patterns, fixed dirname() depth, or
+  documentation used localhost / fa19.3 examples. That could confuse deployments on
+  VPS, cPanel, cloud, or HTTPS/non-standard ports.
+
+Improvement (after)
+  - Runtime path resolution from the extension's own directory and FA root marker
+    includes/session.inc (no drive letters, hostnames, or ports in PHP logic).
+  - Menu URL built via bank_ref_patterns_setup_menu_url().
+  - Setup page uses bank_ref_patterns_path_to_root_for_script() (correct ../.. depth).
+  - installed_extensions path field updated to match actual folder (modules/ or
+    extensions/) on install/activate-all.
+  - Core patch in admin/forms_setup.php still supports both:
+      modules/bank_ref_patterns/bank_ref_patterns.inc
+      extensions/bank_ref_patterns/bank_ref_patterns.inc
+
+New functions
+  - bank_ref_patterns_norm_path()
+  - bank_ref_patterns_fa_root()
+  - bank_ref_patterns_rel_path()
+  - bank_ref_patterns_path_to_root_for_script()
+  - bank_ref_patterns_setup_menu_url()
+
+Supported layouts
+  - <FA-root>/modules/bank_ref_patterns/   (recommended for FA auto-discovery)
+  - <FA-root>/extensions/bank_ref_patterns/ (supported at runtime)
+
+
+3) Pre-install check (PREINSTALL_CHECK.php)
+-------------------------------------------
+
+Improvements
+  - Locates FA root by walking up to includes/session.inc (not a fixed parent depth).
+  - Accepts module under modules/bank_ref_patterns OR extensions/bank_ref_patterns.
+  - Validates InstallPath in _init/config against detected relative path.
+  - Read-only; safe to run before Install on any host.
+
+Usage
+  Open in a browser (replace with your site URL):
+    https://YOUR-DOMAIN/<path-to-fa>/modules/bank_ref_patterns/PREINSTALL_CHECK.php
+  Proceed to Install only when Errors : 0.
+
+
+4) Documentation updates
+------------------------
+
+Files updated to match behaviour
+  - INSTALL.txt          — multi-company install, portable paths, verify steps
+  - CLIENT_INSTALL_MANUAL.txt — removed localhost-only URL; generic HTTPS examples
+  - .cursor/rules/bank-ref-patterns.mdc — agent memory for future development (optional)
+
+This file
+  - IMPROVEMENT.txt      — summary of changes (you are reading it)
+
+
+5) Database verification (operations)
+-------------------------------------
+
+Tables per company (prefix from config_db.php -> tbpref, often 0_ or 1_):
+
+  {tbpref}bank_ref_pattern_config
+  {tbpref}bank_ref_sequence
+
+Example SQL (replace 1_ with your prefix):
+
+  SHOW TABLES LIKE '1_bank_ref%';
+  SELECT * FROM 1_bank_ref_pattern_config WHERE id = 1;
+
+If tables are missing after install:
+  - Re-run Install, or
+  - Log into that company and open GL / bank payment (lazy provision), or
+  - Setup -> Install/Activate extensions -> Active -> Update for that company.
+
+
+6) Files touched in this improvement set
+----------------------------------------
+
+PHP (logic)
+  - hooks.php
+  - bank_ref_patterns.inc
+  - bank_ref_patterns_setup.php
+  - PREINSTALL_CHECK.php
+
+Documentation
+  - INSTALL.txt
+  - CLIENT_INSTALL_MANUAL.txt
+  - IMPROVEMENT.txt (new)
+
+Optional sync
+  - If you maintain a copy under extensions/bank_ref_patterns/, keep it in sync with
+    modules/bank_ref_patterns/ after upgrades.
+
+
+7) What did not change
+----------------------
+
+  - Core feature: custom bank payment/deposit references, {CUR} token, sequence modes.
+  - Core files patched on activate: references.inc, gl_bank_ui.inc, forms_setup.php,
+    class.reflines_db.inc.
+  - Security: SA_BANKACCOUNT for configuration; no new access area.
+  - SQL schema: bank_ref_patterns.sql (table definitions unchanged).
+
+
+8) Upgrade path for existing sites
+----------------------------------
+
+1. Replace the bank_ref_patterns folder with this version.
+2. Setup -> Install/Activate extensions -> Update (or deactivate/reinstall if needed).
+3. Confirm Active for each company (install should set all Active automatically).
+4. Run PREINSTALL_CHECK.php if desired.
+5. Per company: verify tables exist and enable custom references if not already on.
+
+For support, see also:
+  - PATCH_VERIFICATION_CHECKLIST.txt
+  - USER_MANUAL.txt
+  - CHANGED_FILES_TRACKER.txt
